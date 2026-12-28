@@ -131,6 +131,13 @@ rest_command:
     method: POST
     timeout: 60
 
+# Generic presence switch: drive it with whatever you use (person, zone,
+# schedule...). Off (= nobody home) gives the higher fan floor.
+input_boolean:
+  ilo_someone_home:
+    name: Serveur - quelqu'un est à la maison
+    icon: mdi:home-account
+
 input_number:
   # --- A/C thresholds, adjustable from the dashboard ---
   # No "initial": values set in the UI survive restarts. After the first
@@ -189,7 +196,7 @@ input_number:
     unit_of_measurement: "°C"
     icon: mdi:thermometer-minus
 
-  # --- Fan floor by presence (Alarmo state) ---
+  # --- Fan floor by presence (input_boolean.ilo_someone_home) ---
   # Set once from the UI after install: home 30, away 45.
   ilo_fans_home:
     name: Ventilos - plancher présent
@@ -436,20 +443,17 @@ automation:
             depuis 30 min. Bac à eau plein ? Gaine débranchée ? Ordre IR non reçu ?
             P420i : {{ states('sensor.ilo_raid_controller_temperature') }} °C.
 
-  # Fan floor follows the alarm: quieter when someone is home, more cooling
+  # Fan floor follows presence: quieter when someone is home, more cooling
   # margin when nobody is. Still a FLOOR ("min" mode): the iLO can go higher.
   - id: ilo_fans_presence
-    alias: "Ventilos - plancher selon l'alarme"
+    alias: "Ventilos - plancher selon la présence"
     mode: restart
     trigger:
       - platform: state
-        entity_id: alarm_control_panel.alarmo
+        entity_id: input_boolean.ilo_someone_home
         to:
-          - disarmed
-          - armed_home
-          - armed_night
-          - armed_away
-          - armed_vacation
+          - "on"
+          - "off"
       - platform: homeassistant
         event: start
       # also when the values are changed from the dashboard
@@ -469,10 +473,10 @@ automation:
           entity_id: input_number.ilo_fans_target
         data:
           value: >
-            {% if states('alarm_control_panel.alarmo') in ['armed_away', 'armed_vacation'] %}
-              {{ states('input_number.ilo_fans_away') | float(45) }}
-            {% else %}
+            {% if is_state('input_boolean.ilo_someone_home', 'on') %}
               {{ states('input_number.ilo_fans_home') | float(30) }}
+            {% else %}
+              {{ states('input_number.ilo_fans_away') | float(45) }}
             {% endif %}
 
   # SAFETY NET: any sensor (CPU, RAID controller "HD Controller", PSU...)
